@@ -97,16 +97,21 @@ describe("the sign-in branch after the demo", () => {
   });
 
   it("marks the feed as a replacement when a finished account asked for the setup page, and only then (row 407)", async () => {
+    document.cookie = "cm_demo_category=engineering; path=/";
     globalThis.fetch = (async () => ({ ok: true, status: 200, json: async () => ({ onboardingCompleted: true }) })) as unknown as typeof fetch;
-    for (const [next, marked] of [["%2Fsettings", false], ["%2Fonboarding%3Fnext%3D%252Fjobs", true]] as const) {
-      nav.replace.mockClear();
-      window.history.replaceState({}, "", `/start?next=${next}`);
-      render(<StartPage />);
-      await waitFor(() => expect(nav.replace).toHaveBeenCalledWith("/jobs"));
-      expect(document.cookie.includes("cm_onb_replaced=1")).toBe(marked);
-      cleanup();
+    try {
+      for (const [next, marked] of [["%2Fsettings", false], ["%2Fonboarding%3Fnext%3D%252Fjobs", true]] as const) {
+        nav.replace.mockClear();
+        window.history.replaceState({}, "", `/start?next=${next}`);
+        render(<StartPage />);
+        await waitFor(() => expect(nav.replace).toHaveBeenCalledWith("/jobs"));
+        expect(document.cookie.includes("cm_onb_replaced=1")).toBe(marked);
+        cleanup();
+      }
+    } finally {
+      document.cookie = "cm_demo_category=; max-age=0; path=/";
+      document.cookie = "cm_onb_replaced=; max-age=0; path=/; secure";
     }
-    document.cookie = "cm_onb_replaced=; max-age=0; path=/; secure";
   });
 
   it("keeps the chooser when the check has settled, instead of replacing it with the deadline card", async () => {
@@ -194,10 +199,22 @@ describe("the sign-in branch after the demo", () => {
     await waitFor(() => expect(nav.replace).toHaveBeenCalledWith("/settings?tab=privacy&state=deletion_pending"));
   });
 
-  it("still sends a reader who has finished onboarding straight to where they were going", async () => {
+  it("still sends a reader who has finished onboarding straight to where they were going when a category is saved", async () => {
     globalThis.fetch = (async () => ({ ok: true, status: 200, json: async () => ({ onboardingCompleted: true }) })) as unknown as typeof fetch;
+    document.cookie = "cm_demo_category=engineering; path=/";
+    try {
+      render(<StartPage />);
+      await waitFor(() => expect(nav.replace).toHaveBeenCalledWith("/jobs"));
+    } finally {
+      document.cookie = "cm_demo_category=; max-age=0; path=/";
+    }
+  });
+
+  it("sends a finished reader with no saved category cookie through the category chooser before /jobs", async () => {
+    globalThis.fetch = (async () => ({ ok: true, status: 200, json: async () => ({ onboardingCompleted: true }) })) as unknown as typeof fetch;
+    document.cookie = "cm_demo_category=; max-age=0; path=/";
     render(<StartPage />);
-    await waitFor(() => expect(nav.replace).toHaveBeenCalledWith("/jobs"));
+    await waitFor(() => expect(nav.replace).toHaveBeenCalledWith(CATEGORY_STEP_FOR_JOBS));
   });
 
   it("lands a reader who just finished the demo's sign-up on the category chooser, not the payment gate", async () => {

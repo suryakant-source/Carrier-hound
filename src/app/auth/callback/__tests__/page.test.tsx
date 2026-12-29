@@ -646,14 +646,19 @@ describe("AuthCallbackPage token_hash confirmation and link-unusable recovery", 
   const session = (id: string) => ({ user: { id }, access_token: "t" });
 
   it("token_hash: verifyOtp success signs in without any stored verifier", async () => {
-    const user = fakeDb.signUp("hash@example.test");
-    seedCompletedAccount(fakeDb, user.id);
-    mockVerifyOtp.mockResolvedValueOnce({ data: { session: session(user.id) }, error: null });
-    mountAt("/auth/callback?token_hash=abc123&type=email&returnTo=%2Fjobs");
-    await settle();
-    expect(mockVerifyOtp).toHaveBeenCalledWith({ token_hash: "abc123", type: "email" });
-    expect(mockExchangeCodeForSession).not.toHaveBeenCalled();
-    expect(mockReplace).toHaveBeenCalledWith("/jobs");
+    document.cookie = "cm_demo_category=engineering; path=/";
+    try {
+      const user = fakeDb.signUp("hash@example.test");
+      seedCompletedAccount(fakeDb, user.id);
+      mockVerifyOtp.mockResolvedValueOnce({ data: { session: session(user.id) }, error: null });
+      mountAt("/auth/callback?token_hash=abc123&type=email&returnTo=%2Fjobs");
+      await settle();
+      expect(mockVerifyOtp).toHaveBeenCalledWith({ token_hash: "abc123", type: "email" });
+      expect(mockExchangeCodeForSession).not.toHaveBeenCalled();
+      expect(mockReplace).toHaveBeenCalledWith("/jobs");
+    } finally {
+      document.cookie = "cm_demo_category=; path=/; max-age=0";
+    }
   });
 
   it("signup_completed: a returning user's SIGNED_IN through the callback is not a signup", async () => {
@@ -701,14 +706,19 @@ describe("AuthCallbackPage token_hash confirmation and link-unusable recovery", 
   });
 
   it("token_hash: a destination the link does name wins over the cookie", async () => {
-    const user = fakeDb.signUp("named@example.test");
-    seedCompletedAccount(fakeDb, user.id);
-    mockVerifyOtp.mockResolvedValueOnce({ data: { session: session(user.id) }, error: null });
-    document.cookie = `cm_signup_next=${encodeURIComponent("/demo?demo=1")}; path=/`;
-    mountAt("/auth/callback?token_hash=abc123&type=email&returnTo=%2Fjobs");
-    await settle();
-    expect(mockReplace).toHaveBeenCalledWith("/jobs");
-    document.cookie = "cm_signup_next=; path=/; max-age=0";
+    document.cookie = "cm_demo_category=engineering; path=/";
+    try {
+      const user = fakeDb.signUp("named@example.test");
+      seedCompletedAccount(fakeDb, user.id);
+      mockVerifyOtp.mockResolvedValueOnce({ data: { session: session(user.id) }, error: null });
+      document.cookie = `cm_signup_next=${encodeURIComponent("/demo?demo=1")}; path=/`;
+      mountAt("/auth/callback?token_hash=abc123&type=email&returnTo=%2Fjobs");
+      await settle();
+      expect(mockReplace).toHaveBeenCalledWith("/jobs");
+    } finally {
+      document.cookie = "cm_signup_next=; path=/; max-age=0";
+      document.cookie = "cm_demo_category=; path=/; max-age=0";
+    }
   });
 
   it("token_hash: a non-email OTP type is rejected locally with the recovery message", async () => {

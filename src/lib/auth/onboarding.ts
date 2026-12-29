@@ -36,6 +36,8 @@ import { createLogger } from "@/lib/observability/logger";
 import { getValidReturnUrl } from "./returnTo";
 import { presenceFromRows } from "@/lib/resume/presenceRules";
 import { onboardingStateFromSignals, type AccountOnboardingState } from "./onboardingSignals";
+import { DEMO_CATEGORY_COOKIE, readCookieValue } from "@/lib/demo/demoCategoryCookie";
+import { categoryStepIfNeeded } from "@/lib/demo/demoFunnel";
 
 const log = createLogger({ context: { module: "auth/onboarding" } });
 
@@ -352,7 +354,11 @@ export async function resolvePostAuthDestination(
         // The line a brand-new signup actually takes: /auth/callback calls this in the browser, and until 16 Dec it
         // returned onboarding for every unfinished account without ever asking about payment - which is how the
         // preferences screen rendered before the paywall. /start decides paid vs unpaid from here.
-        return status.onboardingCompleted ? safeDestination : startRedirectFor(safeDestination);
+        if (status.onboardingCompleted) {
+          const savedCategory = typeof document !== "undefined" ? readCookieValue(document.cookie, DEMO_CATEGORY_COOKIE) : "";
+          return categoryStepIfNeeded(safeDestination, savedCategory);
+        }
+        return startRedirectFor(safeDestination);
       }
       log.warn("Server status check returned non-200 in browser; failing closed to onboarding", { status: res.status });
       return startRedirectFor(safeDestination);

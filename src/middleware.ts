@@ -17,6 +17,7 @@ import {
   isDemoOnboardingTarget,
   isDemoOriginTarget,
   categoryStepHref,
+  categoryStepIfNeeded,
 } from "@/lib/demo/demoFunnel";
 import {
   DEMO_CATEGORY_COOKIE,
@@ -886,6 +887,8 @@ async function middlewareImpl(request: NextRequest) {
           destination = paidGate === "unpaid"
             ? isFeedDestination ? destination : `/start?next=${encodeURIComponent(destination)}`
             : onboardingRedirectFor(destination);
+        } else if (completedDestination) {
+          destination = categoryStepIfNeeded(destination, request.cookies.get(DEMO_CATEGORY_COOKIE)?.value);
         }
         const redirect = NextResponse.redirect(new URL(destination, request.url));
         for (const cookie of authResponse.cookies.getAll()) redirect.cookies.set(cookie);

@@ -357,6 +357,34 @@ export function categoryStepHref(next: string): string {
   return `${DEMO_ROUTE}?${DEMO_PHASE_PARAM}=${DEMO_CATEGORY_PHASE}&next=${encodeURIComponent(next)}`;
 }
 
+const FEED_CATEGORY_PARAMS = [
+  "id",
+  "jobId",
+  "category",
+  "categories",
+  "cat",
+  "jobFunctionCategory",
+  "jobFunctionSection",
+  "jobFunctionPill",
+] as const;
+
+/**
+ * Send a returning reader with no saved category cookie through the category step before entering the bare feed.
+ * A saved cookie (including the no-pick sentinel) or any non-feed / explicit-filter destination passes through unchanged.
+ */
+export function categoryStepIfNeeded(destination: string, rawCategoryCookie: string | null | undefined): string {
+  if ((rawCategoryCookie || "").trim()) return destination;
+  const beforeHash = destination.split("#")[0];
+  const queryAt = beforeHash.indexOf("?");
+  const path = queryAt === -1 ? beforeHash : beforeHash.slice(0, queryAt);
+  if (path !== "/jobs") return destination;
+  if (queryAt >= 0) {
+    const params = new URLSearchParams(beforeHash.slice(queryAt + 1));
+    if (FEED_CATEGORY_PARAMS.some((k) => params.has(k))) return destination;
+  }
+  return categoryStepHref(destination);
+}
+
 /** The post-payment entry: onboarding first, with the resume it needs, then the app. */
 export function demoOnboardingHref(next: string): string {
   return `/onboarding?${DEMO_REQUIRE_RESUME_PARAM}=${DEMO_REQUIRE_RESUME_VALUE}&next=${encodeURIComponent(next)}`;

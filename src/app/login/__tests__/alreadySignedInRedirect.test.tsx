@@ -111,11 +111,23 @@ describe("/login already-signed-in redirect", () => {
     expect(mockHardNavigate).toHaveBeenCalledWith("/profile");
   });
 
-  it("unsafe returnTo falls back to /jobs; signed-out visitors are not redirected", async () => {
+  it("unsafe returnTo falls back to /jobs (via category chooser when none saved); signed-out visitors are not redirected", async () => {
+    document.cookie = "cm_demo_category=; path=/; max-age=0";
     currentUser = fakeDb.signUp("unsafe@example.test");
     seedCompletedAccount(fakeDb, currentUser!.id);
     await mountAt("/login?returnTo=https%3A%2F%2Fevil.example");
-    expect(mockHardNavigate).toHaveBeenCalledWith("/jobs");
+    expect(mockHardNavigate).toHaveBeenCalledWith("/demo?phase=category&next=%2Fjobs");
+
+    act(() => root!.unmount());
+    root = null;
+    mockHardNavigate.mockReset();
+    document.cookie = "cm_demo_category=engineering; path=/";
+    try {
+      await mountAt("/login?returnTo=https%3A%2F%2Fevil.example");
+      expect(mockHardNavigate).toHaveBeenCalledWith("/jobs");
+    } finally {
+      document.cookie = "cm_demo_category=; path=/; max-age=0";
+    }
 
     act(() => root!.unmount());
     root = null;

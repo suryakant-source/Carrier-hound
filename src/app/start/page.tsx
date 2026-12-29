@@ -30,9 +30,9 @@ import { consumeJustSignedUp } from "@/lib/auth/justSignedUp";
 import AppLoadScreen from "@/components/auth/AppLoadScreen";
 import { hardNavigate } from "@/lib/navigation/hardNavigate";
 import { markOnboardingReplaced } from "@/lib/auth/onboardingReplaced";
-import { isDemoEntryTarget } from "@/lib/demo/demoFunnel";
+import { categoryStepIfNeeded, isDemoEntryTarget, rememberDemoReturn } from "@/lib/demo/demoFunnel";
+import { DEMO_CATEGORY_COOKIE, readCookieValue } from "@/lib/demo/demoCategoryCookie";
 import { signupFunnelHref, withOnboardingStep } from "@/lib/navigation/nextChain";
-import { rememberDemoReturn } from "@/lib/demo/demoFunnel";
 
 type Phase = "checking" | "choose" | "complete";
 
@@ -189,7 +189,8 @@ export default function StartPage() {
         if (status?.onboardingCompleted) {
           setPhase("complete");
           if (returnTo.split(/[?#]/)[0] === "/onboarding") markOnboardingReplaced();
-          go("/jobs");
+          const savedCategory = typeof document !== "undefined" ? readCookieValue(document.cookie, DEMO_CATEGORY_COOKIE) : "";
+          go(categoryStepIfNeeded("/jobs", savedCategory));
           return;
         }
         // Payment comes before onboarding now (owner, 16 Dec 2026), so an account that has already paid is not being

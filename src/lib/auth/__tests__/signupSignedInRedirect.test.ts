@@ -174,12 +174,21 @@ describe("an unfinished signup asking for the feed lands on the feed, not the ch
 });
 
 describe("/signup: a signed-in reader never sees the sheet", () => {
-  it("answers a signed-in reader before the page renders, and sends them to the feed", async () => {
-    const res = await run(withSession("/signup"));
+  it("answers a signed-in reader before the page renders, and sends them to the feed when a category is saved", async () => {
+    const req = withSession("/signup");
+    req.cookies.set("cm_demo_category", "engineering");
+    const res = await run(req);
     expect(res.status).toBe(307);
     const location = res.headers.get("location") || "";
     expect(location).not.toBeNull();
     expect(new URL(location).pathname).toBe("/jobs");
+  });
+
+  it("sends a signed-in completed reader with no saved category to the category chooser before /jobs", async () => {
+    const res = await run(withSession("/signup"));
+    expect(res.status).toBe(307);
+    const target = new URL(res.headers.get("location") || "");
+    expect(target.pathname + target.search).toBe("/demo?phase=category&next=%2Fjobs");
   });
 
   it("carries next through to the destination the reader was going to", async () => {
@@ -205,7 +214,9 @@ describe("/signup: a signed-in reader never sees the sheet", () => {
   });
 
   it("cannot redirect a reader to /signup itself when the destination names it", async () => {
-    const res = await run(withSession("/signup?next=%2Fsignup"));
+    const req = withSession("/signup?next=%2Fsignup");
+    req.cookies.set("cm_demo_category", "engineering");
+    const res = await run(req);
     const target = new URL(res.headers.get("location") || "");
     expect(target.pathname).not.toBe("/signup");
     expect(target.pathname).toBe("/jobs");
@@ -245,7 +256,9 @@ describe("/signup: the redirect cannot loop", () => {
     // The feed gate's other answer (owner, 12 Dec: the resume is mandatory). The property this file exists for is that
     // the chain terminates: /jobs may send this reader to the resume step, but the step must serve, not bounce back.
     account.resumeGate = "missing";
-    const signup = await run(withSession("/signup"));
+    const req = withSession("/signup");
+    req.cookies.set("cm_demo_category", "engineering");
+    const signup = await run(req);
     const feed = new URL(signup.headers.get("location") || "");
     expect(feed.pathname).toBe("/jobs");
 
@@ -272,8 +285,10 @@ describe("/signup: the redirect cannot loop", () => {
 });
 
 describe("/login is unchanged by the /signup guard", () => {
-  it("still sends a signed-in finished reader to the feed", async () => {
-    const res = await run(withSession("/login"));
+  it("still sends a signed-in finished reader with a saved category to the feed", async () => {
+    const req = withSession("/login");
+    req.cookies.set("cm_demo_category", "engineering");
+    const res = await run(req);
     expect(new URL(res.headers.get("location") || "").pathname).toBe("/jobs");
   });
 
