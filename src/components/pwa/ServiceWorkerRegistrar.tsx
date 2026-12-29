@@ -30,9 +30,11 @@ export function ServiceWorkerRegistrar() {
         .catch(() => undefined);
       return;
     }
-    navigator.serviceWorker.register(build ? `/sw.js?v=${encodeURIComponent(build)}` : "/sw.js").catch(() => {
-      // Registration failures are non-fatal; the site works without a SW.
-    });
+    navigator.serviceWorker
+      .register(build ? `/sw.js?v=${encodeURIComponent(build)}` : "/sw.js", { updateViaCache: "none" })
+      .catch(() => {
+        // Registration failures are non-fatal; the site works without a SW.
+      });
   }, []);
 
   return null;

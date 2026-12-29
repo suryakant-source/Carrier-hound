@@ -9,6 +9,11 @@
 /_next/static/*
   Cache-Control: public, max-age=31536000, immutable
 
+# Service worker script: Cloudflare Pages defaults static files to max-age=14400 (4h),
+# which delays pickup of a new deploy's worker script. Always revalidate from origin.
+/sw.js
+  Cache-Control: no-cache, no-store, must-revalidate
+
 # Globe textures (issue #1598). These are 378-658KB each and were served with
 # "max-age=14400, must-revalidate", so every visit revalidated ~1MB against the origin;
 # a cold revalidation measured 18s per asset. Filenames are not content-hashed and there are
