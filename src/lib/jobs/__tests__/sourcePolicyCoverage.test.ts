@@ -18,7 +18,8 @@ const SITES: Record<string, number> = {
   // A count of 4 would hide them, so the block below follows feedSource() the same way this map follows .from().
   // 5 since 24 Dec: the company-mark read. It serves a logo onto rows already on the page rather than selecting a
   // page itself, and it carries VISIBLE_SOURCE_FILTER like every other read here - the count moves, the rule does not.
-  "src/app/api/jobs/recommended/route.ts": 5,
+  // 6 since 29 Dec: score-side `scoring_inputs` read for deferred page rows (card == detail score parity), also filtered.
+  "src/app/api/jobs/recommended/route.ts": 6,
   "src/lib/jobs/deadlineFallback.ts": 1,
   "src/app/api/jobs/suggest/route.ts": 1,
   // 0 since 21 Dec: the corpus count moved into src/lib/jobs/activeJobsCount.ts, listed below. The route no longer

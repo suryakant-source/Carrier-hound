@@ -152,7 +152,17 @@ export function jobMatchesExperience(
  * Why-match read. Detail rows (single-job endpoint, getLiveJobById) stay complete and keep the raw skills.
  * Derive everything else that reads the raw skills or description (role_category, top_keywords) BEFORE calling this.
  */
-export function leanProListFields(row: { title?: string | null; description?: string | null; skills?: string[] | null; category?: string | null }) {
+export function leanProListFields(row: {
+  title?: string | null;
+  description?: string | null;
+  skills?: string[] | null;
+  category?: string | null;
+  lean?: boolean;
+  evidencedSkills?: string[];
+  requiredYearsMin?: number | null;
+  experience_years_min?: number | null;
+  experience_years_max?: number | null;
+}) {
   return {
     description: "",
     skills: [] as string[],
@@ -162,7 +172,10 @@ export function leanProListFields(row: { title?: string | null; description?: st
     // complete row can never print different years for the same job (owner, 13 Dec).
     experience: experienceFact(row),
     experienceBuckets: experienceBucketsFor(row),
-    evidencedSkills: extractSkillsFromJob({ title: row.title || "", description: row.description || "", skills: row.skills || [], category: row.category || "" } as any),
+    evidencedSkills:
+      row.lean === true && Array.isArray(row.evidencedSkills)
+        ? row.evidencedSkills.slice()
+        : extractSkillsFromJob({ title: row.title || "", description: row.description || "", skills: row.skills || [], category: row.category || "" } as any),
   };
 }
 

@@ -119,7 +119,7 @@ import { routeErrorContext } from "@/lib/observability/routeErrorContext";
 import { probeFillsThePage } from "@/lib/jobs/probeChoice";
 import { hedgePoolArms } from "@/lib/jobs/poolArmHedge";
 import { cleanJobTitle } from "@/lib/jobs/jobTitle";
-import { readDeferredDescriptions, unavailableStoredMap, hydrateScoreInputRow } from "@/lib/jobs/descriptionRead";
+import { readDeferredDescriptions, readStoredDescriptions, unavailableStoredMap, hydrateScoreInputRow, scoreInputRow } from "@/lib/jobs/descriptionRead";
 
 const baseLog = createLogger({ context: { route: "/api/jobs/recommended" } });
 
@@ -4710,6 +4710,7 @@ async function getHandler(
     // second read rather than the whole page being read again. The test is against the ids ASKED, not against the map's
     // contents: a row with no stored body is legitimately absent from the map, and testing the map would re-read it on
     // every page for ever.
+    const deferredScoreRows: Array<{ id: string; row: any }> = [];
     {
       const descMap = await descMapPromise;
       const finalIds = paginatedJobs.map((r: any) => String(r.id)).filter(Boolean);
@@ -4722,7 +4723,13 @@ async function getHandler(
         serverTiming.push(`jobdesc2;dur=${Date.now() - refillStart};desc="ids=${uncovered.length},fromColumn=${refill.fromColumn},fromText=${refill.fromText}"`);
       }
       for (const row of paginatedJobs as any[]) {
-        hydrateScoreInputRow(row, descMap.get(String(row.id)));
+        const id = String(row.id);
+        const read = hydrateScoreInputRow(row, descMap.get(id));
+        // Only rows whose stored body was deferred (label resolved from description_chars with text left empty)
+        // and that are not already backed by lean scoring inputs need score-side inputs so card matches detail.
+        if (read.source === "stored" && read.text.length === 0 && !(row.lean === true && Array.isArray(row.evidencedSkills))) {
+          deferredScoreRows.push({ id, row });
+        }
       }
       serverTiming.push(`jobdesc;dur=${jobDescReadMs};desc="ids=${jobDescIdsAsked.size},fromColumn=${jobDescFromColumn},fromText=${jobDescFromText},refill=${uncovered.length}"`);
     }
@@ -4953,7 +4960,63 @@ async function getHandler(
     // (The description map now runs above, alongside hydration: see the `descMapPromise` block. The serial version
     // that read the page's ids here, after hydration had finished, was the 901ms second half of a 1.7s wait.)
 
-    const formattedJobs = enforceOpenRowCount(paginatedJobs.map((row: any) => {
+    // Score-side parity for deferred rows: readDeferredDescriptions leaves row.description empty so the card label
+    // stays driven by description_chars and no body enters the wire payload. When a signed-in reader has a resume,
+    // scoring those deferred rows from empty text makes card scores diverge from detail scores. Read jobs.scoring_inputs
+    // first (no TOASTed body); only for residual rows lacking valid scoring_inputs fetch job_descriptions.description_text
+    // into a score-only row clone that is discarded after serialization.
+    const scoreRowById = new Map<string, any>();
+    if (hasServiceKey && isSignedIn && deferredScoreRows.length > 0 && hasResumeSignals(displayAnswers?.resumeProfile)) {
+      const scoreInputsStart = Date.now();
+      const neededIds = deferredScoreRows.map((entry) => entry.id);
+      let fromInputs = 0;
+      let fromText = 0;
+      const missingBodyIds: string[] = [];
+      const scoringInputsById = new Map<string, unknown>();
+      try {
+        const inputsBudget = Math.max(DESCRIPTION_READ_FLOOR_MS, Math.min(DESCRIPTION_READ_CAP_MS, tierDeadline - Date.now()));
+        const inputsOutcome = await withQueryBudget(
+          supabaseAdmin.from("jobs").select("id, scoring_inputs").or(VISIBLE_SOURCE_FILTER).in("id", neededIds),
+          inputsBudget,
+          tierDeadline
+        );
+        if (inputsOutcome.kind === "ok" && !inputsOutcome.result?.error && Array.isArray(inputsOutcome.result?.data)) {
+          for (const r of inputsOutcome.result.data as any[]) {
+            if (r?.id) scoringInputsById.set(String(r.id), r.scoring_inputs);
+          }
+        }
+      } catch {
+        // Fall through to the score-side text read below for rows without usable scoring_inputs.
+      }
+      for (const { id, row } of deferredScoreRows) {
+        const stored = scoringInputsById.get(id);
+        if (readScoringInputs(stored)) {
+          const lean = leanScoringRow(row, stored);
+          if (lean) {
+            scoreRowById.set(id, lean);
+            fromInputs += 1;
+            continue;
+          }
+        }
+        missingBodyIds.push(id);
+      }
+      if (missingBodyIds.length > 0) {
+        const bodyBudget = Math.max(DESCRIPTION_READ_FLOOR_MS, Math.min(DESCRIPTION_READ_CAP_MS, tierDeadline - Date.now()));
+        const bodyMap = await raceWithBudget(
+          readStoredDescriptions(supabaseAdmin, missingBodyIds),
+          bodyBudget,
+          unavailableStoredMap(missingBodyIds)
+        );
+        for (const { id, row } of deferredScoreRows) {
+          if (scoreRowById.has(id)) continue;
+          scoreRowById.set(id, scoreInputRow(row, bodyMap.get(id)));
+          fromText += 1;
+        }
+      }
+      serverTiming.push(`scoreinputs;dur=${Date.now() - scoreInputsStart};desc="needed=${neededIds.length},fromInputs=${fromInputs},fromText=${fromText}"`);
+    }
+
+    const formattedJobs = enforceOpenRowCount(paginatedJobs.map((rawRow: any) => {
       // The taxonomy the filter actually selected on, when a job-function pick is active (main, 24 Dec). The card
       // printed `category` - the old 23-value classifier - under a chip that filtered on `job_function_category`,
       // the 19 Jobright categories, so under Healthcare 12 of 100 rows read other/engineering/sales/data/hospitality
@@ -4963,6 +5026,7 @@ async function getHandler(
       // and never the legacy column. The block moved here with the field.
       // jobs_public has no job-function column. Keep the explicit null on that path.
       // With a service key, only signed-in readers (Free and Pro) get the three label inputs.
+      const row = scoreRowById.get(String(rawRow.id)) ?? rawRow;
       const cardLabelFields = !hasServiceKey ? { jobFunctionCategory: null } : isSignedIn ? {
         categorySource: row.category_source ?? null,
         jobFunctionSection: row.job_function_section ?? null,
@@ -5008,7 +5072,7 @@ async function getHandler(
           // row and then built the payload field by field, so the state was written and dropped on the way out: a card
           // could not say whether a posting has no body or the body was never read. Cell 4 of cardDetailOneNumber
           // asserts this field, which is why it caught it.
-          descriptionState: row.descriptionState ?? null,
+          descriptionState: rawRow.descriptionState ?? null,
           ...leanProListFields(row),
           postedAt: row.posted_at ?? null,
           firstSeenAt: row.first_seen_at ?? null,
@@ -5067,7 +5131,7 @@ async function getHandler(
         // row and then built the payload field by field, so the state was written and dropped on the way out: a card
         // could not say whether a posting has no body or the body was never read. Cell 4 of cardDetailOneNumber asserts
         // this field, which is why it caught it.
-        descriptionState: row.descriptionState ?? null,
+        descriptionState: rawRow.descriptionState ?? null,
         // The card's years chip, derived here from the row the select now carries (25 Dec 2026). The Pro shape gets
         // this from leanProListFields; the masked shape is built by hand and never had it, so a Free card fell back to
         // "0+ years" on every row even once the pair was on the row. One derivation (experienceFact), both shapes.
