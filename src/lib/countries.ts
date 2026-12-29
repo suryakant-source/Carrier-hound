@@ -447,8 +447,11 @@ export function savedCountriesEligibilityArms(
 
 export function explicitCountryExclusion(codes: string[], raw: string, equalityOnly: boolean): string | null {
   const picked = explicitCountryConstraint(codes, raw, equalityOnly);
-  if (picked.kind === "eq") return `country_code.not.eq.${picked.code}`;
-  return negateClause(picked.expr);
+  if (picked.kind === "eq") return `country_code.not.eq.${picked.code},country_code.is.null`;
+  // Every column the country clause touches (`country_code`, and `location` when the historical text fallback runs)
+  // can be NULL. Without a NULL arm SQL three-valued logic evaluates the bare `not` to UNKNOWN, stranding those rows in
+  // neither the strict read nor the other_countries rung (same fix route.ts:1590 applied to the other dimensions).
+  return negateClause(picked.expr, () => true);
 }
 
 /**
@@ -462,7 +465,7 @@ export function explicitCountryExclusion(codes: string[], raw: string, equalityO
 export function savedCountriesCountryExclusion(codes: string[], equalityOnly: boolean): string | null {
   const clause = savedCountriesOrClause(codes, equalityOnly);
   const inList = clause ? splitClause(clause).find((item) => item.startsWith("country_code.in.")) : undefined;
-  return inList ? inList.replace(/^country_code\.in\./, "country_code.not.in.") : null;
+  return inList ? `${inList.replace(/^country_code\.in\./, "country_code.not.in.")},country_code.is.null` : null;
 }
 
 export type ExplicitCountryConstraint =
